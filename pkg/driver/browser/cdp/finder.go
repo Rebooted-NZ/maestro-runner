@@ -617,8 +617,20 @@ func (d *Driver) findByAXTree(text, role string, sel flow.Selector) (*rod.Elemen
 		return nil, nil, fmt.Errorf("no AX nodes found for text '%s' role '%s'", text, role)
 	}
 
-	// Try each AX node until we find a visible one that matches state filters
+	// Prefer reachable AX nodes over nodes ignored for accessibility, such as
+	// the page behind an aria-modal dialog.
+	nodes := make([]*proto.AccessibilityAXNode, 0, len(result.Nodes))
 	for _, node := range result.Nodes {
+		if !node.Ignored {
+			nodes = append(nodes, node)
+		}
+	}
+	for _, node := range result.Nodes {
+		if node.Ignored {
+			nodes = append(nodes, node)
+		}
+	}
+	for _, node := range nodes {
 		if node.BackendDOMNodeID == 0 {
 			continue
 		}

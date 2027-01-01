@@ -204,3 +204,27 @@ func TestTapOn_PassesAfterEnable(t *testing.T) {
 		t.Fatalf("expected tapOn to succeed once button enables; got: %s", res.Message)
 	}
 }
+
+func TestTapOn_PrefersModalOverHiddenBackground(t *testing.T) {
+	ts := newActionableTestServer(`<!doctype html><html><body style="pointer-events:none">
+	<main aria-hidden="true"><button onclick="document.title='background'">End Q&amp;A</button></main>
+	<div role="dialog" aria-modal="true" aria-label="End live Q&amp;A?" style="pointer-events:auto">
+	  <button onclick="document.title='confirmed'">End Q&amp;A</button>
+	</div></body></html>`)
+	defer ts.Close()
+	d := newTestDriver(t, ts.URL)
+	defer d.Close()
+
+	step := &flow.TapOnStep{Selector: flow.Selector{Text: "End Q&A"}}
+	step.TimeoutMs = 3000
+	if res := d.Execute(step); !res.Success {
+		t.Fatalf("tapOn 'End Q&A' should reach the dialog button: %s", res.Message)
+	}
+	title, err := d.page.Eval(`() => document.title`)
+	if err != nil {
+		t.Fatalf("read title: %v", err)
+	}
+	if got := title.Value.Str(); got != "confirmed" {
+		t.Errorf("tapped %q button, want the dialog's", got)
+	}
+}
