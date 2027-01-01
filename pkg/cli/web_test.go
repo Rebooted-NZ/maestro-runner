@@ -28,6 +28,13 @@ func TestBuildWebDriverConfig_ExpandsFlowHeaderBeforeNavigate(t *testing.T) {
 	}
 }
 
+func TestBuildWebDriverConfig_MobileEmulation(t *testing.T) {
+	got := buildWebDriverConfig(&RunConfig{WebMobile: true, DeviceScaleFactor: 3, UserAgent: "UA"})
+	if !got.Mobile || got.DeviceScaleFactor != 3 || got.UserAgent != "UA" {
+		t.Fatalf("mobile emulation not passed through: %+v", got)
+	}
+}
+
 func TestParseWindowSize(t *testing.T) {
 	tests := []struct {
 		name  string
