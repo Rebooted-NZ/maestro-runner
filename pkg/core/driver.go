@@ -242,7 +242,7 @@ type WebViewDetector interface {
 }
 
 // TypingFrequencyConfigurer is an optional interface drivers can implement
-// to control typing speed. Currently only WDA (iOS) supports this.
+// to pace typing internally. Drivers without it are paced by the executor.
 type TypingFrequencyConfigurer interface {
 	SetTypingFrequency(freq int) error
 }

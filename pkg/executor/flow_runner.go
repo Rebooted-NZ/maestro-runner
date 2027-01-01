@@ -16,6 +16,7 @@ import (
 	"github.com/devicelab-dev/maestro-runner/pkg/flow"
 	"github.com/devicelab-dev/maestro-runner/pkg/logger"
 	"github.com/devicelab-dev/maestro-runner/pkg/report"
+	"github.com/rivo/uniseg"
 )
 
 // FlowRunner executes a single flow.
@@ -49,6 +50,8 @@ type FlowRunner struct {
 	nestedArtifactSeq int
 	// Effective wait-for-idle timeout (0 = disabled, used to skip settle)
 	waitForIdleTimeout int
+	// Effective typing frequency for the active top-level or sub-flow
+	typingFrequency int
 	// Active runFlow timeout label (e.g. "3s") for enriching sub-step errors
 	runFlowTimeout string
 }
@@ -129,16 +132,7 @@ func (fr *FlowRunner) Run() FlowResult {
 		_ = err // ignore error, just continue
 	}
 
-	// Apply typingFrequency with priority: Flow config > CLI flag > Default (0 = WDA default 60)
-	if configurer, ok := core.Unwrap(fr.driver).(core.TypingFrequencyConfigurer); ok {
-		typingFrequency := fr.config.TypingFrequency
-		if fr.flow.Config.TypingFrequency != nil {
-			typingFrequency = *fr.flow.Config.TypingFrequency
-		}
-		if typingFrequency > 0 {
-			_ = configurer.SetTypingFrequency(typingFrequency)
-		}
-	}
+	fr.setTypingFrequency(fr.effectiveTypingFrequency(nil))
 
 	// Ensure a WDA session exists before execution starts.
 	// If launchApp runs later, it reuses this session and updates settings.
@@ -656,6 +650,8 @@ func (fr *FlowRunner) runStep(idx int, step flow.Step, artifacts *report.Command
 	// PasteText - use in-memory copiedText first, clipboard as fallback
 	case *flow.PasteTextStep:
 		result = fr.executePasteText(s)
+	case *flow.InputTextStep:
+		result = fr.executeInputText(s)
 
 	// Tap steps - apply repeat/delay/retry/settle options
 	case *flow.TapOnStep, *flow.DoubleTapOnStep, *flow.LongPressOnStep:
@@ -1742,6 +1738,62 @@ func (fr *FlowRunner) executePasteText(step *flow.PasteTextStep) *core.CommandRe
 	return result
 }
 
+func (fr *FlowRunner) effectiveTypingFrequency(config *flow.Config) int {
+	frequency := fr.config.TypingFrequency
+	if fr.flow.Config.TypingFrequency != nil {
+		frequency = *fr.flow.Config.TypingFrequency
+	}
+	if config != nil && config.TypingFrequency != nil {
+		frequency = *config.TypingFrequency
+	}
+	return frequency
+}
+
+func (fr *FlowRunner) setTypingFrequency(frequency int) {
+	fr.typingFrequency = frequency
+	if configurer, ok := core.Unwrap(fr.driver).(core.TypingFrequencyConfigurer); ok {
+		_ = configurer.SetTypingFrequency(frequency)
+	}
+}
+
+func (fr *FlowRunner) executeInputText(step *flow.InputTextStep) *core.CommandResult {
+	_, driverPacesTyping := core.Unwrap(fr.driver).(core.TypingFrequencyConfigurer)
+	if fr.typingFrequency <= 0 || driverPacesTyping || step.Text == "" {
+		return fr.driver.Execute(step)
+	}
+
+	graphemes := make([]string, 0, len(step.Text))
+	iterator := uniseg.NewGraphemes(step.Text)
+	for iterator.Next() {
+		graphemes = append(graphemes, iterator.Str())
+	}
+	if len(graphemes) <= 1 {
+		return fr.driver.Execute(step)
+	}
+
+	delay := time.Second / time.Duration(fr.typingFrequency)
+	for i, grapheme := range graphemes {
+		part := *step
+		part.Text = grapheme
+		result := fr.driver.Execute(&part)
+		if !result.Success {
+			return result
+		}
+		if i == len(graphemes)-1 {
+			result.Message = fmt.Sprintf("Entered text: %s", step.Text)
+			return result
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-fr.ctx.Done():
+			timer.Stop()
+			return &core.CommandResult{Success: false, Error: fr.ctx.Err(), Message: "Typing cancelled"}
+		}
+	}
+	return &core.CommandResult{Success: true, Message: fmt.Sprintf("Entered text: %s", step.Text)}
+}
+
 // runNestedStep routes an expanded nested step to its handler.
 func (fr *FlowRunner) runNestedStep(step flow.Step) *core.CommandResult {
 	var result *core.CommandResult
@@ -1859,6 +1911,8 @@ func (fr *FlowRunner) runNestedStep(step flow.Step) *core.CommandResult {
 		result = fr.executeSetClipboard(s)
 	case *flow.PasteTextStep:
 		result = fr.executePasteText(s)
+	case *flow.InputTextStep:
+		result = fr.executeInputText(s)
 	case *flow.CopyTextFromStep:
 		result = fr.driver.Execute(step)
 		// Sync copied text to script engine
@@ -2119,6 +2173,10 @@ func (fr *FlowRunner) executeSubFlow(subFlow flow.Flow) *core.CommandResult {
 		fr.script.SetFlowDir(filepath.Dir(subFlow.SourcePath))
 	}
 	defer func() { fr.script.flowDir = prevDir }()
+
+	previousTypingFrequency := fr.typingFrequency
+	fr.setTypingFrequency(fr.effectiveTypingFrequency(&subFlow.Config))
+	defer fr.setTypingFrequency(previousTypingFrequency)
 
 	// Apply sub-flow env
 	restore, err := fr.script.withEnvVars(subFlow.Config.Env)

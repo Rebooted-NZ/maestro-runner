@@ -197,8 +197,8 @@ MAESTRO_RUNNER_NO_UPDATE_CHECK=1 to skip the check; on CI the notice is not prin
 		},
 		&cli.IntFlag{
 			Name:    "typing-frequency",
-			Usage:   "Typing speed in keys/sec (default 30). Lower values help apps that drop fast key events. Applies to WDA and the DeviceLab iOS driver (all typing) and to keyPress-mode inputText on uiautomator2; the default DeviceLab Android driver types through its agent and is unaffected.",
-			Value:   30,
+			Usage:   "Typing speed in keys/sec. 0 disables runner pacing and keeps the driver's normal typing behavior. Positive values apply to nested inputText steps, including web; a flow's typingFrequency overrides the flag.",
+			Value:   0,
 			EnvVars: []string{"MAESTRO_TYPING_FREQUENCY"},
 		},
 		&cli.BoolFlag{
@@ -632,7 +632,7 @@ type RunConfig struct {
 	DisableAnimations  bool              // Switch device animations off for the run (--disable-animations / workspace)
 	Insecure           bool              // Skip TLS verification for runScript http.* (--insecure)
 	StepDelay          int               // Pause between top-level steps in ms (0 = none)
-	TypingFrequency    int               // WDA typing frequency in keys/sec (0 = use WDA default of 60)
+	TypingFrequency    int               // Typing frequency in keys/sec (0 = normal driver typing)
 	TeamID             string            // Apple Development Team ID for WDA code signing
 	WDABundleID        string            // Custom WDA bundle identifier
 	WDAURL             string            // URL of a WDA that is already running (--wda-url)
