@@ -189,6 +189,11 @@ window.__maestro = {
   // the visible portion of the top viewport.
   _isElementVisible: function(el) {
     if (!el || !el.isConnected) return false;
+    var ownTag = el.tagName ? el.tagName.toLowerCase() : '';
+    if (ownTag === 'option' || ownTag === 'optgroup') {
+      var parentSelect = el.closest && el.closest('select');
+      if (parentSelect) return this._isElementVisible(parentSelect);
+    }
     // Use element's own window — getComputedStyle from a different window
     // may return null for cross-document elements.
     var ownerWin = (el.ownerDocument && el.ownerDocument.defaultView) || window;

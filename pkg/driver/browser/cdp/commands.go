@@ -39,10 +39,12 @@ func (d *Driver) tapOn(step *flow.TapOnStep) *core.CommandResult {
 	tag, _ := elem.Eval(`() => this.tagName.toLowerCase()`)
 	if tag != nil && tag.Value.Str() == "option" {
 		_, err := elem.Eval(`() => {
-			this.selected = true;
 			var select = this.closest('select');
+			if (select && select.disabled) throw new Error('select is disabled');
+			this.selected = true;
 			if (select) {
 				select.value = this.value;
+				select.dispatchEvent(new Event('input', {bubbles: true}));
 				select.dispatchEvent(new Event('change', {bubbles: true}));
 			}
 		}`)

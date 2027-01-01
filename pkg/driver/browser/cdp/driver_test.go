@@ -339,6 +339,28 @@ func TestTapOn(t *testing.T) {
 	}
 }
 
+func TestTapOnCollapsedSelectOption(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+	d := newTestDriver(t, ts.URL)
+	defer d.Close()
+
+	result := d.Execute(&flow.TapOnStep{
+		BaseStep: flow.BaseStep{TimeoutMs: 3000},
+		Selector: flow.Selector{Text: "Option B"},
+	})
+	if !result.Success {
+		t.Fatalf("tapOn 'Option B' in a collapsed select should succeed: %s", result.Message)
+	}
+	value, err := d.page.Eval(`() => document.getElementById('select1').value`)
+	if err != nil {
+		t.Fatalf("read select value: %v", err)
+	}
+	if got := value.Value.Str(); got != "b" {
+		t.Errorf("select1 value = %q, want %q", got, "b")
+	}
+}
+
 func TestTapOnLink(t *testing.T) {
 	ts := newTestServer()
 	defer ts.Close()

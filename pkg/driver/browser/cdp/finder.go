@@ -643,6 +643,11 @@ func (d *Driver) findByAXTree(text, role string, sel flow.Selector) (*rod.Elemen
 			log.Printf("[browser] findByAXTree: Visible() check failed: %v", err)
 			continue
 		}
+		if !visible && isSelectOption(elem) {
+			if v, err := elem.Eval(`() => window.__maestro._isElementVisible(this)`); err == nil && v != nil {
+				visible = v.Value.Bool()
+			}
+		}
 		if !visible {
 			continue
 		}
@@ -656,6 +661,15 @@ func (d *Driver) findByAXTree(text, role string, sel flow.Selector) (*rod.Elemen
 	}
 
 	return nil, nil, fmt.Errorf("no visible AX node found for text '%s' role '%s'", text, role)
+}
+
+func isSelectOption(elem *rod.Element) bool {
+	res, err := elem.Eval(`() => this.tagName`)
+	if err != nil || res == nil {
+		return false
+	}
+	tag := res.Value.Str()
+	return tag == "OPTION" || tag == "OPTGROUP"
 }
 
 // isNonRenderableTag returns true for elements that never paint anything
