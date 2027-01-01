@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devicelab-dev/maestro-runner/pkg/core"
 	"github.com/devicelab-dev/maestro-runner/pkg/flow"
@@ -41,6 +42,43 @@ func runOneFlow(t *testing.T, driver *mockDriver, f flow.Flow) *RunResult {
 		t.Fatalf("Run() error = %v", err)
 	}
 	return result
+}
+
+func TestExternalSubFlowHonorsStepDelay(t *testing.T) {
+	dir := t.TempDir()
+	subFlow := filepath.Join(dir, "sub.yaml")
+	if err := os.WriteFile(subFlow, []byte("- tapOn: first\n- tapOn: second\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var tappedAt []time.Time
+	driver := &mockDriver{executeFunc: func(step flow.Step) *core.CommandResult {
+		if _, ok := step.(*flow.TapOnStep); ok {
+			tappedAt = append(tappedAt, time.Now())
+		}
+		return &core.CommandResult{Success: true}
+	}}
+	runner := New(driver, RunnerConfig{
+		OutputDir: t.TempDir(),
+		Artifacts: ArtifactNever,
+		Device:    report.Device{ID: "test", Platform: "android"},
+		StepDelay: 40,
+	})
+	_, err := runner.Run(context.Background(), []flow.Flow{{
+		SourcePath: filepath.Join(dir, "main.yaml"),
+		Steps: []flow.Step{&flow.RunFlowStep{
+			BaseStep: flow.BaseStep{StepType: flow.StepRunFlow},
+			File:     "sub.yaml",
+		}},
+	}})
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if len(tappedAt) != 2 {
+		t.Fatalf("executed %d taps, want 2", len(tappedAt))
+	}
+	if gap := tappedAt[1].Sub(tappedAt[0]); gap < 35*time.Millisecond {
+		t.Fatalf("nested steps were %v apart, want at least 35ms", gap)
+	}
 }
 
 func runShellTouching(path string) *flow.RunShellStep {

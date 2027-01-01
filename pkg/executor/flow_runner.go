@@ -1308,7 +1308,10 @@ func (fr *FlowRunner) executeRepeat(step *flow.RepeatStep) *core.CommandResult {
 		}
 
 		// Execute nested steps
-		for _, nestedStep := range step.Steps {
+		for j, nestedStep := range step.Steps {
+			if ran > 0 || j > 0 {
+				fr.pauseBetweenSteps(nil)
+			}
 			result := fr.executeNestedStep(nestedStep)
 			if !result.Success && !optionalFailure(nestedStep, result) {
 				return result
@@ -1423,7 +1426,10 @@ func (fr *FlowRunner) executeRetry(step *flow.RetryStep) *core.CommandResult {
 		}
 
 		success := true
-		for _, nestedStep := range step.Steps {
+		for i, nestedStep := range step.Steps {
+			if attempt > 1 || i > 0 {
+				fr.pauseBetweenSteps(nil)
+			}
 			result := fr.executeNestedStep(nestedStep)
 			if !result.Success && !optionalFailure(nestedStep, result) {
 				lastErr = result.Error
@@ -1525,7 +1531,7 @@ func (fr *FlowRunner) executeRunFlow(step *flow.RunFlowStep) *core.CommandResult
 	// Execute inline steps if present
 	if len(step.Steps) > 0 {
 		var lastStep string
-		for _, nestedStep := range step.Steps {
+		for i, nestedStep := range step.Steps {
 			if fr.ctx.Err() != nil {
 				msg := fmt.Sprintf("runFlow timed out (%s timeout) — last completed: %s", timeoutLimit, lastStep)
 				return &core.CommandResult{
@@ -1533,6 +1539,9 @@ func (fr *FlowRunner) executeRunFlow(step *flow.RunFlowStep) *core.CommandResult
 					Error:   fmt.Errorf("%s", msg),
 					Message: msg,
 				}
+			}
+			if i > 0 {
+				fr.pauseBetweenSteps(nil)
 			}
 			lastStep = nestedStep.Describe()
 			result := fr.executeNestedStep(nestedStep)
@@ -1616,7 +1625,7 @@ func (fr *FlowRunner) executeRunFlowElse(step *flow.RunFlowStep) *core.CommandRe
 	// Inline else steps take precedence over ElseFile when both are set.
 	if len(step.ElseSteps) > 0 {
 		var lastStep string
-		for _, nestedStep := range step.ElseSteps {
+		for i, nestedStep := range step.ElseSteps {
 			if fr.ctx.Err() != nil {
 				msg := fmt.Sprintf("runFlow else timed out (%s timeout) — last completed: %s", timeoutLimit, lastStep)
 				return &core.CommandResult{
@@ -1624,6 +1633,9 @@ func (fr *FlowRunner) executeRunFlowElse(step *flow.RunFlowStep) *core.CommandRe
 					Error:   fmt.Errorf("%s", msg),
 					Message: msg,
 				}
+			}
+			if i > 0 {
+				fr.pauseBetweenSteps(nil)
 			}
 			lastStep = nestedStep.Describe()
 			result := fr.executeNestedStep(nestedStep)
@@ -2111,6 +2123,25 @@ func warnNestedSuite(subFlow *flow.Flow) {
 	}
 }
 
+func (fr *FlowRunner) pauseBetweenSteps(config *flow.Config) {
+	delay := fr.config.StepDelay
+	if fr.flow.Config.StepDelay != nil {
+		delay = *fr.flow.Config.StepDelay
+	}
+	if config != nil && config.StepDelay != nil {
+		delay = *config.StepDelay
+	}
+	if delay <= 0 {
+		return
+	}
+	timer := time.NewTimer(time.Duration(delay) * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-fr.ctx.Done():
+	}
+}
+
 // executeSubFlow executes a sub-flow without separate report tracking.
 func (fr *FlowRunner) executeSubFlow(subFlow flow.Flow) *core.CommandResult {
 	// Save current flow dir
@@ -2157,7 +2188,7 @@ func (fr *FlowRunner) executeSubFlow(subFlow flow.Flow) *core.CommandResult {
 // result of the first that fails it (its message after prefix), or nil.
 func (fr *FlowRunner) runSubFlowSteps(subFlow flow.Flow, steps []flow.Step, prefix string) *core.CommandResult {
 	var lastStepDesc string
-	for _, step := range steps {
+	for i, step := range steps {
 		if fr.ctx.Err() != nil {
 			msg := "Sub-flow cancelled"
 			if lastStepDesc != "" {
@@ -2168,6 +2199,9 @@ func (fr *FlowRunner) runSubFlowSteps(subFlow flow.Flow, steps []flow.Step, pref
 				Error:   fr.ctx.Err(),
 				Message: msg,
 			}
+		}
+		if i > 0 {
+			fr.pauseBetweenSteps(&subFlow.Config)
 		}
 		lastStepDesc = fr.maskTypedName(step, step.Describe())
 
