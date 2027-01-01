@@ -31,13 +31,16 @@ const (
 
 // Config holds browser driver configuration.
 type Config struct {
-	Headless    bool
-	URL         string // Initial URL to navigate to
-	ChromeBin   string // Path to Chrome binary (empty = auto-download)
-	Browser     string // "chrome", "chromium", or path to binary (default: chromium)
-	UserDataDir string // Persistent profile directory (empty = ephemeral profile)
-	ViewportW   int
-	ViewportH   int
+	Headless          bool
+	URL               string // Initial URL to navigate to
+	ChromeBin         string // Path to Chrome binary (empty = auto-download)
+	Browser           string // "chrome", "chromium", or path to binary (default: chromium)
+	UserDataDir       string // Persistent profile directory (empty = ephemeral profile)
+	ViewportW         int
+	ViewportH         int
+	Mobile            bool
+	DeviceScaleFactor float64
+	UserAgent         string
 }
 
 // Driver implements core.Driver for desktop browser testing using Rod + CDP.
@@ -81,7 +84,7 @@ type Driver struct {
 }
 
 // New creates a new browser Driver.
-func New(cfg Config) (*Driver, error) {
+func New(cfg Config) (driver *Driver, err error) {
 	if cfg.ViewportW == 0 {
 		cfg.ViewportW = defaultViewportW
 	}
@@ -108,6 +111,11 @@ func New(cfg Config) (*Driver, error) {
 		Set("disable-background-timer-throttling").
 		Set("disable-component-update").
 		Set("password-store", "basic")
+	// On Windows the process-job supervisor below replaces Rod's leakless
+	// helper and owns abrupt-exit cleanup for the browser process tree.
+	if runtime.GOOS == "windows" {
+		l = l.Leakless(false)
+	}
 	// Chrome's setuid sandbox relies on user namespaces, which CI runners
 	// (e.g. GitHub Actions) restrict — causing the zygote to abort on launch.
 	// Disable the sandbox only under CI or when explicitly requested.
@@ -134,9 +142,18 @@ func New(cfg Config) (*Driver, error) {
 		writeChromePref(dataDir)
 	}
 
+	if err := configureBrowserProcessJob(l, chromeBin); err != nil {
+		return nil, err
+	}
+
 	controlURL, err := l.Launch()
 	if err != nil {
 		return nil, fmt.Errorf("failed to launch browser: %w", err)
+	}
+	if p := os.Getenv("MAESTRO_RUNNER_DEVTOOLS_FILE"); p != "" {
+		if err := os.WriteFile(p, []byte(controlURL), 0o600); err != nil {
+			log.Printf("[browser] cannot write devtools file: %v", err)
+		}
 	}
 
 	// The driver's own client, so every CDP call has a time limit: a page
@@ -160,10 +177,7 @@ func New(cfg Config) (*Driver, error) {
 	}
 
 	// Set viewport
-	err = page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{
-		Width:  cfg.ViewportW,
-		Height: cfg.ViewportH,
-	})
+	err = applyEmulation(page, cfg, cfg.ViewportW, cfg.ViewportH)
 	if err != nil {
 		return nil, fmt.Errorf("failed to set viewport: %w", err)
 	}
@@ -272,6 +286,12 @@ func detectChrome() string {
 			"/usr/bin/chromium",
 			"/usr/bin/chromium-browser",
 			"/snap/bin/chromium",
+		}
+	case "windows":
+		for _, base := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("LOCALAPPDATA")} {
+			if base != "" {
+				paths = append(paths, filepath.Join(base, "Google", "Chrome", "Application", "chrome.exe"))
+			}
 		}
 	}
 	for _, p := range paths {

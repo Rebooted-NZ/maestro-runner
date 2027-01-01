@@ -162,6 +162,22 @@ MAESTRO_RUNNER_NO_UPDATE_CHECK=1 to skip the check; on CI the notice is not prin
 			Usage:   "Browser viewport as WxH, e.g. 390x844 (web only, default 1280x800). Lets one suite run against phone, tablet and desktop breakpoints.",
 			EnvVars: []string{"MAESTRO_WINDOW_SIZE"},
 		},
+		&cli.BoolFlag{
+			Name:    "mobile",
+			Usage:   "Emulate a mobile device (web only): mobile viewport with overlay scrollbars, touch input, taps sent as touch events",
+			EnvVars: []string{"MAESTRO_WEB_MOBILE"},
+		},
+		&cli.Float64Flag{
+			Name:    "device-scale-factor",
+			Usage:   "devicePixelRatio to emulate (web only), e.g. 3 for an iPhone",
+			Value:   1,
+			EnvVars: []string{"MAESTRO_WEB_DPR"},
+		},
+		&cli.StringFlag{
+			Name:    "user-agent",
+			Usage:   "User-agent string to send and expose as navigator.userAgent (web only)",
+			EnvVars: []string{"MAESTRO_WEB_USER_AGENT"},
+		},
 
 		// Driver settings
 		&cli.IntFlag{
@@ -595,11 +611,14 @@ type RunConfig struct {
 	Parallel int // Number of devices to use (0 = single device mode)
 
 	// Execution
-	Continuous  bool
-	Headed      bool   // Show browser window (web only, default is headless)
-	Browser     string // chrome, chromium, or path to binary (web only)
-	UserDataDir string // Persistent Chrome profile directory (web only)
-	WindowSize  string // Browser viewport as WxH (web only, empty = 1280x800)
+	Continuous        bool
+	Headed            bool   // Show browser window (web only, default is headless)
+	Browser           string // chrome, chromium, or path to binary (web only)
+	UserDataDir       string // Persistent Chrome profile directory (web only)
+	WindowSize        string // Browser viewport as WxH (web only, empty = 1280x800)
+	WebMobile         bool   // Emulate a mobile device: mobile viewport, touch input (web only)
+	DeviceScaleFactor float64
+	UserAgent         string
 
 	// Device
 	Platform      string
@@ -763,6 +782,15 @@ func runTest(c *cli.Context) error {
 		}
 		return c.Bool(name)
 	}
+	getFloat := func(name string) float64 {
+		if c.IsSet(name) {
+			return c.Float64(name)
+		}
+		if lineage := c.Lineage(); len(lineage) > 1 && lineage[1] != nil {
+			return lineage[1].Float64(name)
+		}
+		return c.Float64(name)
+	}
 	getStringSlice := func(name string) []string {
 		if c.IsSet(name) {
 			return c.StringSlice(name)
@@ -894,6 +922,9 @@ func runTest(c *cli.Context) error {
 		Browser:            getString("browser"),
 		UserDataDir:        getString("user-data-dir"),
 		WindowSize:         getString("window-size"),
+		WebMobile:          getBool("mobile"),
+		DeviceScaleFactor:  getFloat("device-scale-factor"),
+		UserAgent:          getString("user-agent"),
 		Platform:           getString("platform"),
 		Devices:            parseDevices(getString("device")),
 		Verbose:            getBool("verbose"),

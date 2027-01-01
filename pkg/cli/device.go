@@ -265,6 +265,15 @@ func buildDeviceRunConfig(c *cli.Context) (*RunConfig, error) {
 		}
 		return c.Bool(name)
 	}
+	getFloat := func(name string) float64 {
+		if c.IsSet(name) {
+			return c.Float64(name)
+		}
+		if lineage := c.Lineage(); len(lineage) > 1 && lineage[1] != nil {
+			return lineage[1].Float64(name)
+		}
+		return c.Float64(name)
+	}
 
 	capsFile := getString("caps")
 	var caps map[string]interface{}
@@ -281,6 +290,9 @@ func buildDeviceRunConfig(c *cli.Context) (*RunConfig, error) {
 		Browser:            getString("browser"),
 		UserDataDir:        getString("user-data-dir"),
 		WindowSize:         getString("window-size"),
+		WebMobile:          getBool("mobile"),
+		DeviceScaleFactor:  getFloat("device-scale-factor"),
+		UserAgent:          getString("user-agent"),
 		Platform:           getString("platform"),
 		Devices:            parseDevices(getString("device")),
 		Driver:             getString("driver"),

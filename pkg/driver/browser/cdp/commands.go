@@ -65,7 +65,13 @@ func (d *Driver) tapOn(step *flow.TapOnStep) *core.CommandResult {
 		return d.tapOnCrossRoot(elem, info, step)
 	}
 
-	if err := elem.Click(proto.InputMouseButtonLeft, 1); err != nil {
+	var clickErr error
+	if d.config.Mobile {
+		clickErr = elem.Tap()
+	} else {
+		clickErr = elem.Click(proto.InputMouseButtonLeft, 1)
+	}
+	if err := clickErr; err != nil {
 		// Fallback: use JS click (handles elements that can't receive CDP input events)
 		if _, jsErr := elem.Eval(`() => this.click()`); jsErr != nil {
 			return errorResult(err, "Failed to tap on element")
@@ -81,6 +87,9 @@ func (d *Driver) tapOn(step *flow.TapOnStep) *core.CommandResult {
 func (d *Driver) tapOnCrossRoot(elem *rod.Element, info *core.ElementInfo, step *flow.TapOnStep) *core.CommandResult {
 	desc := step.Selector.DescribeQuoted()
 	return d.dispatchCrossRoot(elem, info, desc, "Tapped", func(x, y float64) error {
+		if d.config.Mobile {
+			return d.page.Touch.Tap(x, y)
+		}
 		m := d.page.Mouse
 		if err := m.MoveTo(proto.NewPoint(x, y)); err != nil {
 			return err
@@ -361,6 +370,12 @@ func (d *Driver) tapOnPoint(step *flow.TapOnPointStep) *core.CommandResult {
 		y = int(py * float64(d.viewportH))
 	}
 
+	if d.config.Mobile {
+		if err := d.page.Touch.Tap(float64(x), float64(y)); err != nil {
+			return errorResult(err, "Failed to tap at point")
+		}
+		return successResult(fmt.Sprintf("Tapped at (%d, %d)", x, y), nil)
+	}
 	mouse := d.page.Mouse
 	pt := proto.NewPoint(float64(x), float64(y))
 	if err := mouse.MoveTo(pt); err != nil {
@@ -1146,10 +1161,7 @@ func (d *Driver) setOrientation(step *flow.SetOrientationStep) *core.CommandResu
 		}
 	}
 
-	err := d.page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{
-		Width:  d.viewportW,
-		Height: d.viewportH,
-	})
+	err := applyEmulation(d.page, d.config, d.viewportW, d.viewportH)
 	if err != nil {
 		return errorResult(err, "Failed to set orientation")
 	}
@@ -1877,10 +1889,7 @@ func (d *Driver) resetPermissions() *core.CommandResult {
 
 // initPage sets viewport and injects JS helpers on a new page.
 func (d *Driver) initPage(page *rod.Page) error {
-	if err := page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{
-		Width:  d.viewportW,
-		Height: d.viewportH,
-	}); err != nil {
+	if err := applyEmulation(page, d.config, d.viewportW, d.viewportH); err != nil {
 		return err
 	}
 	_, err := page.EvalOnNewDocument(jsHelperCode)
@@ -1923,6 +1932,7 @@ func (d *Driver) switchTab(step *flow.SwitchTabStep) *core.CommandResult {
 			return errorResult(fmt.Errorf("switchTab: no tab with label %q", step.TabLabel), "")
 		}
 		d.page = page
+		d.reapplyEmulation()
 		return successResult(fmt.Sprintf("Switched to tab %q", step.TabLabel), nil)
 	}
 
@@ -1938,6 +1948,7 @@ func (d *Driver) switchTab(step *flow.SwitchTabStep) *core.CommandResult {
 			return errorResult(fmt.Errorf("switchTab: index %d out of range (have %d tabs)", step.Index, len(pages)), "")
 		}
 		d.page = pages[step.Index]
+		d.reapplyEmulation()
 		return successResult(fmt.Sprintf("Switched to tab index %d", step.Index), nil)
 	}
 
@@ -1949,6 +1960,7 @@ func (d *Driver) switchTab(step *flow.SwitchTabStep) *core.CommandResult {
 		}
 		if matchURLPattern(info.URL, step.URL) {
 			d.page = p
+			d.reapplyEmulation()
 			return successResult(fmt.Sprintf("Switched to tab matching %q", step.URL), nil)
 		}
 	}
