@@ -62,7 +62,7 @@ type RunnerConfig struct {
 
 	// Driver settings
 	WaitForIdleTimeout int // Global wait for idle timeout in ms
-	TypingFrequency    int // Global WDA typing frequency in keys/sec (0 = WDA default)
+	TypingFrequency    int // Global typing frequency in keys/sec (0 = normal driver typing)
 	ConditionTimeout   int // Default timeout (ms) for when:/while: condition checks (0 = engine default)
 	// FindTimeout is the default element lookup timeout (ms) for steps that
 	// give no timeout of their own (--find-timeout). 0 keeps the driver's
