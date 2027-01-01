@@ -108,6 +108,11 @@ func New(cfg Config) (*Driver, error) {
 		Set("disable-background-timer-throttling").
 		Set("disable-component-update").
 		Set("password-store", "basic")
+	// Rod's leakless helper is quarantined by Windows Defender on some systems,
+	// which prevents the browser from launching at all.
+	if runtime.GOOS == "windows" {
+		l = l.Leakless(false)
+	}
 	// Chrome's setuid sandbox relies on user namespaces, which CI runners
 	// (e.g. GitHub Actions) restrict — causing the zygote to abort on launch.
 	// Disable the sandbox only under CI or when explicitly requested.
